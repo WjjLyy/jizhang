@@ -34,22 +34,35 @@ body{
 button,input{font-family:inherit;font-size:inherit;color:inherit}
 [hidden]{display:none!important}
 
-/* ---------- 顶部年月 ---------- */
+/* ---------- 顶部时间范围 ---------- */
 .topbar{
   position:sticky;top:0;z-index:20;
-  display:flex;align-items:center;justify-content:center;gap:10px;
-  padding:calc(10px + env(safe-area-inset-top)) 16px 10px;
-  background:rgba(245,246,248,.88);
+  padding:calc(8px + env(safe-area-inset-top)) 0 8px;
+  background:rgba(245,246,248,.92);
   -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
 }
-.month-btn{
-  width:34px;height:34px;border:none;border-radius:50%;
-  background:#fff;box-shadow:0 1px 3px rgba(20,24,33,.08);
-  font-size:19px;line-height:1;color:#5b6472;cursor:pointer;
-  display:grid;place-items:center;padding:0;
+.range-bar{
+  display:flex;gap:8px;overflow-x:auto;padding:2px 16px;
+  scrollbar-width:none;-ms-overflow-style:none;
 }
-.month-btn:active{transform:scale(.94)}
-.month-label{font-size:16px;font-weight:600;min-width:112px;text-align:center;letter-spacing:.3px}
+.range-bar::-webkit-scrollbar{display:none}
+.rchip{
+  flex:0 0 auto;padding:7px 15px;border-radius:999px;
+  border:1px solid #e6e8ee;background:#fff;
+  font-size:13px;color:#5d6573;cursor:pointer;transition:.16s;
+}
+.rchip.active{background:#1b2029;border-color:#1b2029;color:#fff}
+.rchip:active{transform:scale(.96)}
+.custom-range{display:flex;align-items:center;gap:6px;padding:9px 16px 2px}
+.custom-range input[type="date"]{
+  flex:1;min-width:0;padding:8px 6px;font-size:12.5px;
+  border-radius:10px;min-height:0;
+}
+.custom-range span{font-size:12px;color:#8a92a0;flex:0 0 auto}
+#applyRange{
+  flex:0 0 auto;padding:8px 14px;border:none;border-radius:10px;
+  background:#2f6bff;color:#fff;font-size:13px;cursor:pointer;
+}
 
 /* ---------- 汇总卡 ---------- */
 .summary{
@@ -226,9 +239,20 @@ input::placeholder{color:#b9bfc9}
 <body>
 
 <header class="topbar">
-  <button class="month-btn" id="prevMonth" aria-label="上个月">‹</button>
-  <div class="month-label" id="monthLabel">2026年12月</div>
-  <button class="month-btn" id="nextMonth" aria-label="下个月">›</button>
+  <div class="range-bar" id="rangeBar">
+    <button class="rchip active" data-preset="month">本月</button>
+    <button class="rchip" data-preset="lastMonth">上月</button>
+    <button class="rchip" data-preset="7d">近7天</button>
+    <button class="rchip" data-preset="30d">近30天</button>
+    <button class="rchip" data-preset="year">今年</button>
+    <button class="rchip" data-preset="custom">自定义</button>
+  </div>
+  <div class="custom-range" id="customRange" hidden>
+    <input type="date" id="dateFrom">
+    <span>→</span>
+    <input type="date" id="dateTo">
+    <button id="applyRange">确定</button>
+  </div>
 </header>
 
 <main>
@@ -398,8 +422,13 @@ input::placeholder{color:#b9bfc9}
   /* ================= 状态 ================= */
   var KEY = 'jizhang_v1';
   var records = [];
-  var currentMonth = new Date();
-  currentMonth = new Date(currentMonth.getFullYear(), currentMonth.getMonth(), 1);
+
+  // 当前查看的时间范围，由顶部那排按钮控制
+  var rangePreset = 'month';                                  // month | lastMonth | 7d | 30d | year | custom
+  var range = { start: '', end: '', title: '本月支出' };       // 算出来的起止日期
+  var customStart = '';                                       // 自定义起止
+  var customEnd = '';
+
   var formType = 'expense';
   var selectedCat = 'food';
   var editingId = null;
@@ -413,11 +442,24 @@ input::placeholder{color:#b9bfc9}
     return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
   }
 
-  function monthKeyOf(d) {
-    return d.getFullYear() + '-' + pad2(d.getMonth() + 1);
+  function fmtDate(d) {
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
   }
 
-  function curMonthKey() { return monthKeyOf(currentMonth); }
+  // 某年某月的 1 号到月末（new Date(y, m, 0) 会自动落到上个月最后一天）
+  function monthRange(y, m) {
+    var lastDay = new Date(y, m, 0).getDate();
+    return { start: y + '-' + pad2(m) + '-01', end: y + '-' + pad2(m) + '-' + pad2(lastDay) };
+  }
+
+  // '2026-12-07' -> '12月7日'（不是今年的就带上年份）
+  function shortDate(s) {
+    var y = s.slice(0, 4);
+    var m = Number(s.slice(5, 7));
+    var d = Number(s.slice(8, 10));
+    var curY = String(new Date().getFullYear());
+    return (y !== curY ? y + '年' : '') + m + '月' + d + '日';
+  }
 
   function money(n) {
     var s = Math.abs(n).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -441,7 +483,9 @@ input::placeholder{color:#b9bfc9}
     var ys = y.getFullYear() + '-' + pad2(y.getMonth() + 1) + '-' + pad2(y.getDate());
     if (dateStr === ys) return '昨天';
     var d = new Date(dateStr + 'T12:00:00');
-    return (d.getMonth() + 1) + '月' + d.getDate() + '日';
+    var base = (d.getMonth() + 1) + '月' + d.getDate() + '日';
+    if (d.getFullYear() !== new Date().getFullYear()) base = d.getFullYear() + '年' + base;
+    return base;
   }
 
   function catOf(type, id) {
@@ -488,9 +532,66 @@ input::placeholder{color:#b9bfc9}
   }
 
   /* ================= 计算 ================= */
-  function monthRecords() {
-    var k = curMonthKey();
-    return records.filter(function (r) { return r.date.slice(0, 7) === k; });
+  // 根据 rangePreset 算出 range.start / range.end / range.title
+  function computeRange() {
+    var now = new Date();
+    var y = now.getFullYear();
+    var m = now.getMonth() + 1;
+    var r;
+
+    if (rangePreset === 'month') {
+      r = monthRange(y, m);
+      range = { start: r.start, end: r.end, title: '本月支出' };
+
+    } else if (rangePreset === 'lastMonth') {
+      var lm = new Date(y, m - 2, 1);          // m-1 是本月（0 基），再减 1 就是上月
+      r = monthRange(lm.getFullYear(), lm.getMonth() + 1);
+      range = { start: r.start, end: r.end, title: '上月支出' };
+
+    } else if (rangePreset === '7d') {
+      var d1 = new Date();
+      d1.setDate(d1.getDate() - 6);            // 含今天共 7 天
+      range = { start: fmtDate(d1), end: todayStr(), title: '近7天支出' };
+
+    } else if (rangePreset === '30d') {
+      var d2 = new Date();
+      d2.setDate(d2.getDate() - 29);
+      range = { start: fmtDate(d2), end: todayStr(), title: '近30天支出' };
+
+    } else if (rangePreset === 'year') {
+      range = { start: y + '-01-01', end: y + '-12-31', title: '今年支出' };
+
+    } else {                                    // 自定义
+      var base = monthRange(y, m);
+      var st = customStart || base.start;
+      var en = customEnd || base.end;
+      if (st > en) { var tmp = st; st = en; en = tmp; }
+      range = { start: st, end: en, title: shortDate(st) + '–' + shortDate(en) + ' 支出' };
+    }
+  }
+
+  // 取当前时间范围内的记录（YYYY-MM-DD 字符串比较就等于日期比较）
+  function rangeRecords() {
+    return records.filter(function (r) {
+      return r.date >= range.start && r.date <= range.end;
+    });
+  }
+
+  function inRange(date) {
+    return date >= range.start && date <= range.end;
+  }
+
+  // 跳到某条记录所在的月份（借"自定义"实现，这样界面不会说谎）
+  function jumpToMonth(dateStr) {
+    var r = monthRange(Number(dateStr.slice(0, 4)), Number(dateStr.slice(5, 7)));
+    rangePreset = 'custom';
+    customStart = r.start;
+    customEnd = r.end;
+    el('dateFrom').value = r.start;
+    el('dateTo').value = r.end;
+    el('customRange').hidden = false;
+    updateChips();
+    computeRange();
   }
 
   function totals(list) {
@@ -504,14 +605,16 @@ input::placeholder{color:#b9bfc9}
 
   /* ================= 渲染：汇总 ================= */
   function renderSummary() {
-    var t = totals(monthRecords());
+    var t = totals(rangeRecords());
     var cards = document.querySelectorAll('.summary');
     for (var i = 0; i < cards.length; i++) {
       cards[i].querySelector('.js-exp').textContent = money(t.exp);
       cards[i].querySelector('.js-inc').textContent = money(t.inc);
       cards[i].querySelector('.js-bal').textContent = money(t.bal);
     }
-    el('monthLabel').textContent = currentMonth.getFullYear() + '年' + (currentMonth.getMonth() + 1) + '月';
+    // 三张卡的标题（"本月支出" / "近7天支出" / "12月1日–12月20日 支出"）
+    var labels = document.querySelectorAll('.s-label');
+    for (var j = 0; j < labels.length; j++) labels[j].textContent = range.title;
   }
 
   /* ================= 渲染：分类按钮 ================= */
@@ -536,6 +639,13 @@ input::placeholder{color:#b9bfc9}
     });
   }
 
+  function updateChips() {
+    var chips = document.querySelectorAll('#rangeBar .rchip');
+    for (var i = 0; i < chips.length; i++) {
+      chips[i].classList.toggle('active', chips[i].getAttribute('data-preset') === rangePreset);
+    }
+  }
+
   function setType(t) {
     formType = t;
     var btns = document.querySelectorAll('#typeSeg .seg-btn');
@@ -547,7 +657,7 @@ input::placeholder{color:#b9bfc9}
 
   /* ================= 渲染：明细列表 ================= */
   function renderList() {
-    var list = monthRecords().slice().sort(function (a, b) {
+    var list = rangeRecords().slice().sort(function (a, b) {
       if (a.date !== b.date) return a.date < b.date ? 1 : -1;
       return (b.ts || 0) - (a.ts || 0);
     });
@@ -558,7 +668,7 @@ input::placeholder{color:#b9bfc9}
       body.innerHTML =
         '<div class="card"><div class="empty">' +
         '<span class="empty-ico">🗒️</span>' +
-        '这个月还没有记录<br>去「记一笔」添加第一条吧' +
+        '这个时间段还没有记录<br>去「记一笔」添加第一条吧' +
         '</div></div>';
       return;
     }
@@ -616,12 +726,12 @@ input::placeholder{color:#b9bfc9}
 
   /* ================= 渲染：统计 ================= */
   function renderStats() {
-    var list = monthRecords();
+    var list = rangeRecords();
     var expList = list.filter(function (r) { return r.type !== 'income'; });
     var incList = list.filter(function (r) { return r.type === 'income'; });
 
-    el('statsExp').innerHTML = buildStat(expList, '这个月还没有支出');
-    el('statsInc').innerHTML = buildStat(incList, '这个月还没有收入');
+    el('statsExp').innerHTML = buildStat(expList, '这段时间还没有支出');
+    el('statsInc').innerHTML = buildStat(incList, '这段时间还没有收入');
   }
 
   function buildStat(list, emptyText) {
@@ -725,19 +835,23 @@ input::placeholder{color:#b9bfc9}
       }
       resetForm();
       save();
-      currentMonth = new Date(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, 1);
+      if (!inRange(rec.date)) jumpToMonth(rec.date);
       renderAll();
       switchView('list');
       toast('已修改');
     } else {
       records.push(rec);
       save();
-      // 记到别的月份时，自动跳到那个月
-      currentMonth = new Date(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, 1);
       el('amountInput').value = '';
       el('noteInput').value = '';
+      // 记的日期不在当前范围里，就自动跳过去，免得"记完看不见"
+      if (!inRange(rec.date)) {
+        jumpToMonth(rec.date);
+        toast('已记一笔，已跳到 ' + rec.date.slice(0, 7));
+      } else {
+        toast('已记一笔 ✓');
+      }
       renderAll();
-      toast('已记一笔 ✓');
       el('amountInput').focus();
     }
   }
@@ -865,13 +979,40 @@ input::placeholder{color:#b9bfc9}
 
   /* ================= 事件绑定 ================= */
   function bind() {
-    el('prevMonth').addEventListener('click', function () {
-      currentMonth = new Date(currentMonth.getFullYear(), currentMonth.getMonth() - 1, 1);
+    // 顶部那排时间按钮
+    var chips = document.querySelectorAll('#rangeBar .rchip');
+    for (var c = 0; c < chips.length; c++) {
+      chips[c].addEventListener('click', function () {
+        rangePreset = this.getAttribute('data-preset');
+
+        if (rangePreset === 'custom') {
+          if (!customStart) { customStart = range.start; customEnd = range.end; }
+          el('dateFrom').value = customStart;
+          el('dateTo').value = customEnd;
+          el('customRange').hidden = false;
+        } else {
+          el('customRange').hidden = true;
+        }
+
+        updateChips();
+        computeRange();
+        renderAll();
+      });
+    }
+
+    // 自定义范围点"确定"
+    el('applyRange').addEventListener('click', function () {
+      var st = el('dateFrom').value;
+      var en = el('dateTo').value;
+      if (!st || !en) { toast('请把起止日期都选上'); return; }
+      if (st > en) { var tmp = st; st = en; en = tmp; el('dateFrom').value = st; el('dateTo').value = en; }
+      customStart = st;
+      customEnd = en;
+      rangePreset = 'custom';
+      updateChips();
+      computeRange();
       renderAll();
-    });
-    el('nextMonth').addEventListener('click', function () {
-      currentMonth = new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 1);
-      renderAll();
+      toast('已统计 ' + st + ' 至 ' + en);
     });
 
     var segBtns = document.querySelectorAll('#typeSeg .seg-btn');
@@ -921,6 +1062,7 @@ input::placeholder{color:#b9bfc9}
   function init() {
     load();
     el('dateInput').value = todayStr();
+    computeRange();
     renderChips();
     bind();
     renderAll();
