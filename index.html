@@ -8,6 +8,8 @@
 <meta name="apple-mobile-web-app-title" content="记账本">
 <meta name="format-detection" content="telephone=no">
 <title>记账本</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon-180.png">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='88'>💰</text></svg>">
 <style>
 :root{
@@ -1071,6 +1073,17 @@ input::placeholder{color:#b9bfc9}
 
   init();
 })();
+</script>
+
+<!-- 注册 Service Worker：第一次打开后会把页面缓存起来，断网也能开 -->
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js').catch(function (err) {
+      console.warn('Service Worker 注册失败（不影响正常使用）', err);
+    });
+  });
+}
 </script>
 </body>
 </html>
